@@ -1,0 +1,55 @@
+{
+  "name": "LendLoop - Request Notification",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lendloop-request",
+        "responseMode": "onReceived",
+        "options": {
+          "rawBody": true
+        }
+      },
+      "id": "webhook-trigger",
+      "name": "Webhook Trigger",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const crypto = require('crypto');\n\nconst item = $input.first().json;\nconst headers = item.headers || {};\nconst body = item.body || {};\n\nconst secret = process.env.N8N_WEBHOOK_SECRET;\nif (!secret) {\n  throw new Error('N8N_WEBHOOK_SECRET is not configured');\n}\n\nconst ts = headers['x-lendloop-timestamp'];\nconst sigHeader = headers['x-lendloop-signature'] || '';\nif (!ts || !sigHeader) {\n  throw new Error('Missing HMAC signature or timestamp headers');\n}\n\nconst ageMs = Math.abs(Date.now() - Number(ts));\nif (!Number.isFinite(ageMs) || ageMs > 5 * 60 * 1000) {\n  throw new Error('Webhook timestamp outside 5-minute replay window');\n}\n\nconst rawBody = typeof item.rawBody === 'string' ? item.rawBody : JSON.stringify(body);\nconst expected = crypto.createHmac('sha256', secret).update(`${ts}.${rawBody}`).digest('hex');\nconst provided = String(sigHeader).replace(/^sha256=/i, '').trim().toLowerCase();\n\nconst expectedBuf = Buffer.from(expected, 'utf8');\nconst providedBuf = Buffer.from(provided, 'utf8');\nif (expectedBuf.length !== providedBuf.length || !crypto.timingSafeEqual(expectedBuf, providedBuf)) {\n  throw new Error('Invalid HMAC signature');\n}\n\n// Data minimization: pass only fields required for notification\nreturn [{\n  json: {\n    idempotencyKey: body.idempotencyKey,\n    eventType: body.eventType,\n    toolName: body.toolName,\n    recipientName: body.recipientName,\n    actorName: body.actorName,\n    status: body.status,\n    startDate: body.startDate,\n    endDate: body.endDate,\n    message: `[LendLoop] ${body.recipientName}: ${body.toolName} (${body.status}) — ${body.startDate} to ${body.endDate} (by ${body.actorName})`\n  }\n}];"
+      },
+      "id": "verify-hmac",
+      "name": "Verify HMAC & Minimize Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Mock / console notification sink (replace or extend with Slack/Email credential node)\nconst payload = $input.first().json;\nconsole.log('LENDLOOP_NOTIFICATION:', JSON.stringify({ key: payload.idempotencyKey, message: payload.message }));\nreturn [{ json: { delivered: true, ...payload } }];"
+      },
+      "id": "send-notification",
+      "name": "Send Notification (Log/Mock)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    }
+  ],
+  "connections": {
+    "Webhook Trigger": {
+      "main": [[{ "node": "Verify HMAC & Minimize Payload", "type": "main", "index": 0 }]]
+    },
+    "Verify HMAC & Minimize Payload": {
+      "main": [[{ "node": "Send Notification (Log/Mock)", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "LendLoop - Error Handler"
+  }
+}

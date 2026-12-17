@@ -1,0 +1,16 @@
+@import "tailwindcss";
+
+:root {
+  --bg-ground: #f5f6f7;
+  --bg-surface: #ffffff;
+  --ink-primary: #14171a;
+  --ink-secondary: #525866;
+  --border-subtle: #e2e5e9;
+  --accent-cobalt: #0f52ba;
+}
+
+body {
+  background-color: var(--bg-ground);
+  color: var(--ink-primary);
+  font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+}
